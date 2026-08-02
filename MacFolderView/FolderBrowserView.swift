@@ -156,11 +156,13 @@ struct FolderBrowserView: View {
             return .ignored
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "v"), phases: .down) { press in
-            if press.modifiers.contains(.command) {
+            guard press.modifiers.contains(.command), !press.modifiers.contains(.shift) else { return .ignored }
+            if press.modifiers.contains(.option) {
+                viewModel.pasteFilesAsMove()
+            } else {
                 viewModel.pasteFiles()
-                return .handled
             }
-            return .ignored
+            return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "p"), phases: .down) { press in
             if press.modifiers.contains(.command) {
@@ -466,6 +468,9 @@ struct FolderBrowserView: View {
                                     },
                                     onPaste: {
                                         viewModel.pasteFiles()
+                                    },
+                                    onPasteAsMove: {
+                                        viewModel.pasteFilesAsMove()
                                     },
                                     onGetInfo: {
                                         viewModel.getInfo(item.url)

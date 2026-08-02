@@ -677,6 +677,17 @@ final class FolderViewModel: ObservableObject {
         copyItemsHere(clipboardURLs)
     }
 
+    func pasteFilesAsMove() {
+        guard !clipboardURLs.isEmpty else { return }
+        let moved = fileOps.moveMany(clipboardURLs, into: currentPath)
+        guard !moved.isEmpty else {
+            errorMessage = "移動できません"
+            return
+        }
+        clipboardURLs = []
+        loadItems()
+    }
+
     // MARK: - Clipboard History
 
     private var clipboardChangeCount = 0

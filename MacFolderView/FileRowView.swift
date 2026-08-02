@@ -21,6 +21,7 @@ struct FileRowView: View {
     var onQuickLook: (() -> Void)?
     var onCopyFile: (() -> Void)?
     var onPaste: (() -> Void)?
+    var onPasteAsMove: (() -> Void)?
     var onGetInfo: (() -> Void)?
     var onOpenTerminal: (() -> Void)?
     var onNewFolder: (() -> Void)?
@@ -218,6 +219,11 @@ struct FileRowView: View {
             if let onPaste {
                 Button { onPaste() } label: {
                     Label("ペースト", systemImage: "clipboard")
+                }
+            }
+            if let onPasteAsMove {
+                Button { onPasteAsMove() } label: {
+                    Label("移動として貼り付け", systemImage: "arrow.right.doc.on.clipboard")
                 }
             }
             Button { onStartRename() } label: {
