@@ -156,11 +156,13 @@ struct FolderBrowserView: View {
             return .ignored
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "v"), phases: .down) { press in
-            if press.modifiers.contains(.command) {
+            guard press.modifiers.contains(.command), !press.modifiers.contains(.shift) else { return .ignored }
+            if press.modifiers.contains(.option) {
+                viewModel.pasteFilesAsMove()
+            } else {
                 viewModel.pasteFiles()
-                return .handled
             }
-            return .ignored
+            return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "p"), phases: .down) { press in
             if press.modifiers.contains(.command) {
@@ -176,6 +178,18 @@ struct FolderBrowserView: View {
             }
             return .ignored
         }
+        .onKeyPress(characters: CharacterSet(charactersIn: "z"), phases: .down) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            if press.modifiers.contains(.shift) {
+                guard viewModel.fileOps.undoManager.canRedo else { return .handled }
+                viewModel.fileOps.undoManager.redo()
+            } else {
+                guard viewModel.fileOps.undoManager.canUndo else { return .handled }
+                viewModel.fileOps.undoManager.undo()
+            }
+            viewModel.loadItems()
+            return .handled
+        }
         .onKeyPress(characters: CharacterSet(charactersIn: "v"), phases: .down) { press in
             if press.modifiers.contains(.command) && press.modifiers.contains(.shift) {
                 viewModel.showClipboardHistory.toggle()
@@ -187,6 +201,9 @@ struct FolderBrowserView: View {
         .overlay {
             if viewModel.showQuickOpen {
                 quickOpenOverlay
+            }
+            if viewModel.showBatchRename {
+                BatchRenamePopoverView(viewModel: viewModel)
             }
         }
     }
@@ -435,6 +452,9 @@ struct FolderBrowserView: View {
                                         viewModel.selectedItem = item
                                         viewModel.compressSelected()
                                     },
+                                    onExtract: (!item.isDirectory && item.url.pathExtension.lowercased() == "zip") ? {
+                                        viewModel.extractItem(item.url)
+                                    } : nil,
                                     onStage: {
                                         viewModel.stageFile(item.url)
                                     },
@@ -449,8 +469,14 @@ struct FolderBrowserView: View {
                                     onPaste: {
                                         viewModel.pasteFiles()
                                     },
+                                    onPasteAsMove: {
+                                        viewModel.pasteFilesAsMove()
+                                    },
                                     onGetInfo: {
                                         viewModel.getInfo(item.url)
+                                    },
+                                    onCreateAlias: {
+                                        viewModel.createAlias(for: item.url)
                                     },
                                     onOpenTerminal: item.isDirectory ? {
                                         viewModel.openTerminalAt(item.url)
@@ -458,6 +484,9 @@ struct FolderBrowserView: View {
                                     onNewFolder: {
                                         viewModel.createNewFolder()
                                     },
+                                    onBatchRename: (viewModel.selectedItems.count > 1 && viewModel.selectedItems.contains(item.url)) ? {
+                                        viewModel.showBatchRename = true
+                                    } : nil,
                                     onSelect: {
                                         viewModel.selectedItems.removeAll()
                                         viewModel.selectedItem = item
