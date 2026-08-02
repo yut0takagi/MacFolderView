@@ -176,6 +176,18 @@ struct FolderBrowserView: View {
             }
             return .ignored
         }
+        .onKeyPress(characters: CharacterSet(charactersIn: "z"), phases: .down) { press in
+            guard press.modifiers.contains(.command) else { return .ignored }
+            if press.modifiers.contains(.shift) {
+                guard viewModel.fileOps.undoManager.canRedo else { return .handled }
+                viewModel.fileOps.undoManager.redo()
+            } else {
+                guard viewModel.fileOps.undoManager.canUndo else { return .handled }
+                viewModel.fileOps.undoManager.undo()
+            }
+            viewModel.loadItems()
+            return .handled
+        }
         .onKeyPress(characters: CharacterSet(charactersIn: "v"), phases: .down) { press in
             if press.modifiers.contains(.command) && press.modifiers.contains(.shift) {
                 viewModel.showClipboardHistory.toggle()
