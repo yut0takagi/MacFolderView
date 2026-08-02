@@ -16,13 +16,17 @@ struct FileRowView: View {
     var customApps: [FolderViewModel.CustomApp] = []
     var onOpenWith: ((FolderViewModel.CustomApp) -> Void)?
     var onCompress: (() -> Void)?
+    var onExtract: (() -> Void)?
     var onStage: (() -> Void)?
     var onQuickLook: (() -> Void)?
     var onCopyFile: (() -> Void)?
     var onPaste: (() -> Void)?
+    var onPasteAsMove: (() -> Void)?
     var onGetInfo: (() -> Void)?
+    var onCreateAlias: (() -> Void)?
     var onOpenTerminal: (() -> Void)?
     var onNewFolder: (() -> Void)?
+    var onBatchRename: (() -> Void)?
     let onSelect: () -> Void
     let onCmdSelect: () -> Void
     let onShiftSelect: () -> Void
@@ -197,6 +201,11 @@ struct FileRowView: View {
                     Label("情報を見る", systemImage: "info.circle")
                 }
             }
+            if let onCreateAlias {
+                Button { onCreateAlias() } label: {
+                    Label("エイリアスを作成", systemImage: "link")
+                }
+            }
             if let onTogglePin, item.isDirectory {
                 Button { onTogglePin() } label: {
                     Label(isPinned ? "ピン留めを外す" : "ピン留め", systemImage: isPinned ? "pin.slash" : "pin")
@@ -218,8 +227,18 @@ struct FileRowView: View {
                     Label("ペースト", systemImage: "clipboard")
                 }
             }
+            if let onPasteAsMove {
+                Button { onPasteAsMove() } label: {
+                    Label("移動として貼り付け", systemImage: "arrow.right.doc.on.clipboard")
+                }
+            }
             Button { onStartRename() } label: {
                 Label("名前を変更", systemImage: "pencil")
+            }
+            if let onBatchRename {
+                Button { onBatchRename() } label: {
+                    Label("一括リネーム...", systemImage: "textformat.abc.dottedunderline")
+                }
             }
             Button { onDuplicate() } label: {
                 Label("複製", systemImage: "plus.square.on.square")
@@ -227,6 +246,11 @@ struct FileRowView: View {
             if let onCompress {
                 Button { onCompress() } label: {
                     Label("圧縮", systemImage: "archivebox")
+                }
+            }
+            if let onExtract {
+                Button { onExtract() } label: {
+                    Label("展開", systemImage: "archivebox.fill")
                 }
             }
             if let onNewFolder {

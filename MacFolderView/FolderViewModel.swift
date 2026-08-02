@@ -31,6 +31,7 @@ final class FolderViewModel: ObservableObject {
     @Published var clipboardSelectedIndex = 0
 
     private var cancellables = Set<AnyCancellable>()
+    let fileOps = FileOperationManager()
 
     struct ClipboardEntry: Identifiable, Equatable {
         let id = UUID()
@@ -112,6 +113,7 @@ final class FolderViewModel: ObservableObject {
     @Published var showQuickOpen = false
     @Published var quickOpenText = ""
     @Published var showPreviewPanel = false
+    @Published var showBatchRename = false
     @Published var customApps: [CustomApp] = []
 
     struct CustomApp: Identifiable, Equatable {
@@ -402,48 +404,36 @@ final class FolderViewModel: ObservableObject {
     // MARK: - File Operations
 
     func moveItem(_ sourceURL: URL, to destinationFolder: URL) {
-        let dest = destinationFolder.appending(path: sourceURL.lastPathComponent)
-        do {
-            try FileManager.default.moveItem(at: sourceURL, to: dest)
-            loadItems()
-        } catch {
-            errorMessage = "移動できません: \(error.localizedDescription)"
-        }
-    }
-
-    func copyItemsHere(_ urls: [URL]) {
-        let fm = FileManager.default
-        for url in urls {
-            // 同一フォルダ内の場合はスキップ
-            if url.deletingLastPathComponent() == currentPath { continue }
-            var dest = currentPath.appending(path: url.lastPathComponent)
-            // 名前が重複する場合はリネーム
-            var counter = 2
-            let name = url.deletingPathExtension().lastPathComponent
-            let ext = url.pathExtension
-            while fm.fileExists(atPath: dest.path) {
-                let newName = ext.isEmpty ? "\(name) \(counter)" : "\(name) \(counter).\(ext)"
-                dest = currentPath.appending(path: newName)
-                counter += 1
-            }
-            do {
-                try fm.copyItem(at: url, to: dest)
-            } catch {
-                errorMessage = "コピーできません: \(error.localizedDescription)"
-                break
-            }
+        guard fileOps.move(sourceURL, to: destinationFolder) != nil else {
+            errorMessage = "移動できません"
+            return
         }
         loadItems()
     }
 
-    func moveItemsToTrash(_ urls: [URL]) {
-        for url in urls {
-            do {
-                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-            } catch {
-                errorMessage = "ゴミ箱に入れられません"
-                return
+    func copyItemsHere(_ urls: [URL]) {
+        let toCopy = urls.filter { $0.deletingLastPathComponent() != currentPath }
+        guard !toCopy.isEmpty else { return }
+        fileOps.undoManager.beginUndoGrouping()
+        for url in toCopy {
+            if fileOps.copy(url, into: currentPath) == nil {
+                errorMessage = "コピーできません"
+                break
             }
+        }
+        fileOps.undoManager.setActionName("貼り付け")
+        fileOps.undoManager.endUndoGrouping()
+        loadItems()
+    }
+
+    func moveItemsToTrash(_ urls: [URL]) {
+        let trashed = fileOps.trash(urls)
+        guard !trashed.isEmpty else {
+            errorMessage = "ゴミ箱に入れられません"
+            return
+        }
+        if trashed.count < urls.count {
+            errorMessage = "ゴミ箱に入れられません"
         }
         selectedItem = nil
         loadItems()
@@ -455,25 +445,11 @@ final class FolderViewModel: ObservableObject {
     }
 
     func duplicateItem(_ url: URL) {
-        let fm = FileManager.default
-        let dir = url.deletingLastPathComponent()
-        let name = url.deletingPathExtension().lastPathComponent
-        let ext = url.pathExtension
-
-        var dest: URL
-        var counter = 2
-        repeat {
-            let newName = ext.isEmpty ? "\(name) \(counter)" : "\(name) \(counter).\(ext)"
-            dest = dir.appending(path: newName)
-            counter += 1
-        } while fm.fileExists(atPath: dest.path)
-
-        do {
-            try fm.copyItem(at: url, to: dest)
-            loadItems()
-        } catch {
+        guard fileOps.duplicate(url) != nil else {
             errorMessage = "複製できません"
+            return
         }
+        loadItems()
     }
 
     func startRename() {
@@ -496,21 +472,19 @@ final class FolderViewModel: ObservableObject {
         } else {
             newName = renameText
         }
-        let dest = item.url.deletingLastPathComponent().appending(path: newName)
-        guard dest != item.url else {
+        guard newName != item.name else {
             renamingItem = nil
             return
         }
-        do {
-            try FileManager.default.moveItem(at: item.url, to: dest)
-            renamingItem = nil
-            loadItems()
-            // 新しいURLで選択状態を維持
-            selectedItem = filteredItems.first { $0.url == dest }
-        } catch {
+        guard let dest = fileOps.rename(item.url, to: newName) else {
             errorMessage = "名前を変更できません"
             renamingItem = nil
+            return
         }
+        renamingItem = nil
+        loadItems()
+        // 新しいURLで選択状態を維持
+        selectedItem = filteredItems.first { $0.url == dest }
     }
 
     func cancelRename() {
@@ -527,18 +501,25 @@ final class FolderViewModel: ObservableObject {
             dest = currentPath.appending(path: name)
             counter += 1
         }
-        do {
-            try fm.createDirectory(at: dest, withIntermediateDirectories: false)
-            loadItems()
-            // 作成したフォルダを選択してリネームモードに
-            selectedItem = filteredItems.first { $0.url == dest }
-            if let newItem = selectedItem {
-                renamingItem = newItem
-                renameText = name
-            }
-        } catch {
+        guard let created = fileOps.createFolder(in: currentPath, name: name) else {
             errorMessage = "フォルダを作成できません"
+            return
         }
+        loadItems()
+        // 作成したフォルダを選択してリネームモードに
+        selectedItem = filteredItems.first { $0.url == created }
+        if let newItem = selectedItem {
+            renamingItem = newItem
+            renameText = name
+        }
+    }
+
+    func createAlias(for url: URL) {
+        guard fileOps.createAlias(for: url, in: currentPath) != nil else {
+            errorMessage = "エイリアスを作成できません"
+            return
+        }
+        loadItems()
     }
 
     func getInfo(_ url: URL) {
@@ -596,6 +577,34 @@ final class FolderViewModel: ObservableObject {
                 try? process.run()
             }
         }
+    }
+
+    // MARK: - Batch Rename
+
+    func batchRenameTargets() -> [FileItem] {
+        filteredItems.filter { selectedItems.contains($0.url) }
+    }
+
+    /// Names already on disk in `currentPath`, excluding `urls`' own current names. Used both by
+    /// `performBatchRename` (to actually avoid collisions) and by `BatchRenamePopoverView`'s live
+    /// preview (so the preview matches what will really happen) — a single source of truth for
+    /// this computation prevents the two from silently disagreeing.
+    func existingNamesExcluding(_ urls: [URL]) -> Set<String> {
+        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
+        return existingOnDisk.subtracting(urls.map(\.lastPathComponent))
+    }
+
+    func performBatchRename(_ pattern: BatchRenamePattern) {
+        let targets = batchRenameTargets().map(\.url)
+        guard targets.count > 1 else { return }
+        let pairs = pattern.apply(to: targets, existingNames: existingNamesExcluding(targets))
+        let succeeded = fileOps.batchRename(pairs)
+        if succeeded.count < pairs.count {
+            errorMessage = "一括リネームに失敗しました"
+        }
+        selectedItems = Set(succeeded.map(\.to))
+        showBatchRename = false
+        loadItems()
     }
 
     // MARK: - Multi-selection
@@ -685,6 +694,17 @@ final class FolderViewModel: ObservableObject {
     func pasteFiles() {
         guard !clipboardURLs.isEmpty else { return }
         copyItemsHere(clipboardURLs)
+    }
+
+    func pasteFilesAsMove() {
+        let toMove = clipboardURLs.filter { $0.deletingLastPathComponent() != currentPath }
+        guard !toMove.isEmpty else { return }
+        let moved = fileOps.moveMany(toMove, into: currentPath)
+        if moved.count < toMove.count {
+            errorMessage = "移動できません"
+        }
+        clipboardURLs = clipboardURLs.filter { !moved.contains($0) }
+        if !moved.isEmpty { loadItems() }
     }
 
     // MARK: - Clipboard History
@@ -1028,6 +1048,21 @@ final class FolderViewModel: ObservableObject {
         // リロードして結果を反映
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.loadItems()
+        }
+    }
+
+    func extractItem(_ url: URL) {
+        let destination = url.deletingLastPathComponent()
+        fileOps.extractZip(url, into: destination) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.loadItems()
+                case .failure(let error):
+                    self.errorMessage = error.localizedDescription
+                }
+            }
         }
     }
 
