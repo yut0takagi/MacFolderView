@@ -1,0 +1,71 @@
+import XCTest
+@testable import MacFolderView
+
+final class BatchRenamePatternTests: XCTestCase {
+    func test_appliesPrefixAndSequentialNumbers() {
+        let urls = [
+            URL(fileURLWithPath: "/tmp/a.jpg"),
+            URL(fileURLWithPath: "/tmp/b.jpg"),
+            URL(fileURLWithPath: "/tmp/c.jpg")
+        ]
+        var pattern = BatchRenamePattern()
+        pattern.prefix = "Photo_"
+        pattern.startNumber = 1
+        pattern.digitCount = 3
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result.map { $0.to.lastPathComponent }, [
+            "Photo_001.jpg", "Photo_002.jpg", "Photo_003.jpg"
+        ])
+    }
+
+    func test_appliesSuffix() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.txt")]
+        var pattern = BatchRenamePattern()
+        pattern.suffix = "_final"
+        pattern.startNumber = 1
+        pattern.digitCount = 2
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "01_final.txt")
+    }
+
+    func test_preservesNoExtensionFiles() {
+        let urls = [URL(fileURLWithPath: "/tmp/Makefile")]
+        var pattern = BatchRenamePattern()
+        pattern.prefix = "File"
+        pattern.startNumber = 1
+        pattern.digitCount = 3
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "File001")
+    }
+
+    func test_avoidsCollisionWithExistingNames() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.prefix = "Photo"
+        pattern.startNumber = 1
+        pattern.digitCount = 3
+
+        let result = pattern.apply(to: urls, existingNames: ["Photo001.jpg"])
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "Photo002.jpg")
+    }
+
+    func test_preservesSourceURLsAndDirectory() {
+        let urls = [
+            URL(fileURLWithPath: "/tmp/nested/a.jpg"),
+            URL(fileURLWithPath: "/tmp/nested/b.jpg")
+        ]
+        let pattern = BatchRenamePattern()
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result.map(\.from), urls)
+        XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
+    }
+}
