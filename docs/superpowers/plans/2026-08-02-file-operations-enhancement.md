@@ -452,23 +452,38 @@ final class FileOperationManager {
 
     // MARK: - Trash (symmetric: trash <-> restore)
 
+    /// Returns the URLs that were actually trashed (a prefix of `urls` — the loop stops at the
+    /// first failure). Undo is registered for whatever succeeded before the failure, so a partial
+    /// trash is never silently un-undoable. Callers should compare the result count to `urls.count`
+    /// to detect a partial failure and refresh the UI whenever the result is non-empty.
     @discardableResult
-    func trash(_ urls: [URL]) -> Bool {
+    func trash(_ urls: [URL]) -> [URL] {
         var items: [(original: URL, trashed: URL)] = []
         for url in urls {
             var trashedURL: NSURL?
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: &trashedURL)
             } catch {
-                return false
+                break
             }
             if let trashed = trashedURL as URL? {
                 items.append((original: url, trashed: trashed))
             }
         }
-        registerTrashUndo(items)
-        return true
+        if !items.isEmpty {
+            registerTrashUndo(items)
+        }
+        return items.map(\.original)
     }
+
+    // Amendment note (post-whole-branch review): the original version returned `Bool` and
+    // `return false`'d immediately on the first failure, which skipped `registerTrashUndo` entirely
+    // for any items that had already succeeded — the same "silent partial-batch failure" bug class
+    // already fixed for `batchRename`/`moveMany`, but missed here since `trash` defers its single
+    // undo registration to after the whole loop instead of per-item. The version above returns the
+    // succeeded-prefix (mirroring `batchRename`/`moveMany`) so undo is always registered for whatever
+    // actually got trashed, and the caller (`moveItemsToTrash`, below) can tell a partial failure
+    // from a total one and refresh the UI whenever anything actually changed on disk.
 
     private func registerTrashUndo(_ items: [(original: URL, trashed: URL)]) {
         undoManager.registerUndo(withTarget: self) { manager in
@@ -704,13 +719,17 @@ Find:
     }
 ```
 
-Replace with:
+Replace with (amended post-whole-branch-review to match `trash`'s corrected succeeded-prefix return — see the amendment note on `FileOperationManager.trash` above):
 
 ```swift
     func moveItemsToTrash(_ urls: [URL]) {
-        guard fileOps.trash(urls) else {
+        let trashed = fileOps.trash(urls)
+        guard !trashed.isEmpty else {
             errorMessage = "ゴミ箱に入れられません"
             return
+        }
+        if trashed.count < urls.count {
+            errorMessage = "ゴミ箱に入れられません"
         }
         selectedItem = nil
         loadItems()
@@ -959,12 +978,19 @@ Then find the `// MARK: - Multi-selection` section and add the following methods
         filteredItems.filter { selectedItems.contains($0.url) }
     }
 
+    /// Names already on disk in `currentPath`, excluding `urls`' own current names. Used both by
+    /// `performBatchRename` (to actually avoid collisions) and by `BatchRenamePopoverView`'s live
+    /// preview (so the preview matches what will really happen) — a single source of truth for
+    /// this computation prevents the two from silently disagreeing.
+    func existingNamesExcluding(_ urls: [URL]) -> Set<String> {
+        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
+        return existingOnDisk.subtracting(urls.map(\.lastPathComponent))
+    }
+
     func performBatchRename(_ pattern: BatchRenamePattern) {
         let targets = batchRenameTargets().map(\.url)
         guard targets.count > 1 else { return }
-        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
-        let existingNames = existingOnDisk.subtracting(targets.map(\.lastPathComponent))
-        let pairs = pattern.apply(to: targets, existingNames: existingNames)
+        let pairs = pattern.apply(to: targets, existingNames: existingNamesExcluding(targets))
         let succeeded = fileOps.batchRename(pairs)
         if succeeded.count < pairs.count {
             errorMessage = "一括リネームに失敗しました"
@@ -1061,8 +1087,12 @@ struct BatchRenamePopoverView: View {
         return p
     }
 
+    // Amended post-whole-branch-review: the preview must pass the same `existingNames` that
+    // `performBatchRename` will actually use, or the preview can silently disagree with the real
+    // result whenever a non-selected sibling file's name collides with a generated name.
     private var previewPairs: [(from: URL, to: URL)] {
-        pattern.apply(to: targets.map(\.url))
+        let urls = targets.map(\.url)
+        return pattern.apply(to: urls, existingNames: viewModel.existingNamesExcluding(urls))
     }
 
     var body: some View {
