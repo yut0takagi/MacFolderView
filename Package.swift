@@ -14,6 +14,11 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle")
             ],
             path: "MacFolderView"
+        ),
+        .testTarget(
+            name: "MacFolderViewTests",
+            dependencies: ["MacFolderView"],
+            path: "Tests/MacFolderViewTests"
         )
     ]
 )
