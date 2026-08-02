@@ -152,22 +152,28 @@ final class FileOperationManager {
 
     // MARK: - Trash (symmetric: trash <-> restore)
 
+    /// Returns the URLs that were actually trashed (a prefix of `urls` — the loop stops at the
+    /// first failure). Undo is registered for whatever succeeded before the failure, so a partial
+    /// trash is never silently un-undoable. Callers should compare the result count to `urls.count`
+    /// to detect a partial failure and refresh the UI whenever the result is non-empty.
     @discardableResult
-    func trash(_ urls: [URL]) -> Bool {
+    func trash(_ urls: [URL]) -> [URL] {
         var items: [(original: URL, trashed: URL)] = []
         for url in urls {
             var trashedURL: NSURL?
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: &trashedURL)
             } catch {
-                return false
+                break
             }
             if let trashed = trashedURL as URL? {
                 items.append((original: url, trashed: trashed))
             }
         }
-        registerTrashUndo(items)
-        return true
+        if !items.isEmpty {
+            registerTrashUndo(items)
+        }
+        return items.map(\.original)
     }
 
     private func registerTrashUndo(_ items: [(original: URL, trashed: URL)]) {

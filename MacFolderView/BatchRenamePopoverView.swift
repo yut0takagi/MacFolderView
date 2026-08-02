@@ -22,7 +22,8 @@ struct BatchRenamePopoverView: View {
     }
 
     private var previewPairs: [(from: URL, to: URL)] {
-        pattern.apply(to: targets.map(\.url))
+        let urls = targets.map(\.url)
+        return pattern.apply(to: urls, existingNames: viewModel.existingNamesExcluding(urls))
     }
 
     var body: some View {

@@ -427,9 +427,13 @@ final class FolderViewModel: ObservableObject {
     }
 
     func moveItemsToTrash(_ urls: [URL]) {
-        guard fileOps.trash(urls) else {
+        let trashed = fileOps.trash(urls)
+        guard !trashed.isEmpty else {
             errorMessage = "ゴミ箱に入れられません"
             return
+        }
+        if trashed.count < urls.count {
+            errorMessage = "ゴミ箱に入れられません"
         }
         selectedItem = nil
         loadItems()
@@ -581,12 +585,19 @@ final class FolderViewModel: ObservableObject {
         filteredItems.filter { selectedItems.contains($0.url) }
     }
 
+    /// Names already on disk in `currentPath`, excluding `urls`' own current names. Used both by
+    /// `performBatchRename` (to actually avoid collisions) and by `BatchRenamePopoverView`'s live
+    /// preview (so the preview matches what will really happen) — a single source of truth for
+    /// this computation prevents the two from silently disagreeing.
+    func existingNamesExcluding(_ urls: [URL]) -> Set<String> {
+        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
+        return existingOnDisk.subtracting(urls.map(\.lastPathComponent))
+    }
+
     func performBatchRename(_ pattern: BatchRenamePattern) {
         let targets = batchRenameTargets().map(\.url)
         guard targets.count > 1 else { return }
-        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
-        let existingNames = existingOnDisk.subtracting(targets.map(\.lastPathComponent))
-        let pairs = pattern.apply(to: targets, existingNames: existingNames)
+        let pairs = pattern.apply(to: targets, existingNames: existingNamesExcluding(targets))
         let succeeded = fileOps.batchRename(pairs)
         if succeeded.count < pairs.count {
             errorMessage = "一括リネームに失敗しました"
