@@ -1347,16 +1347,18 @@ Replace with:
     }
 
     func pasteFilesAsMove() {
-        guard !clipboardURLs.isEmpty else { return }
-        let moved = fileOps.moveMany(clipboardURLs, into: currentPath)
-        guard !moved.isEmpty else {
+        let toMove = clipboardURLs.filter { $0.deletingLastPathComponent() != currentPath }
+        guard !toMove.isEmpty else { return }
+        let moved = fileOps.moveMany(toMove, into: currentPath)
+        if moved.count < toMove.count {
             errorMessage = "移動できません"
-            return
         }
-        clipboardURLs = []
-        loadItems()
+        clipboardURLs = clipboardURLs.filter { !moved.contains($0) }
+        if !moved.isEmpty { loadItems() }
     }
 ```
+
+**Amendment note (post-review):** the version above is corrected from an earlier draft that only checked `!moved.isEmpty` before clearing `clipboardURLs` entirely and calling `loadItems()`. A code quality review found that violated `moveMany`'s own documented partial-failure contract (it returns a prefix, stopping at the first failure) — a partial move (e.g. 3 of 5 files, because one had a name collision at the destination) was silently reported as full success, with `clipboardURLs` cleared and no error shown, discarding the retry path for the files that were left behind. It also showed a spurious "移動できません" for the legitimate no-op of move-pasting into the same folder. The corrected version pre-filters same-folder items (mirroring `copyItemsHere`'s existing pattern) so a pure no-op returns silently, compares `moved.count` to the *attempted* count (not the raw clipboard count) to detect a genuine partial failure, and retains any un-moved URLs in `clipboardURLs` for a future retry — matching how `performBatchRename` (Task 5) already handles the identical "prefix array" shape from the same `FileOperationManager` design pattern.
 
 - [ ] **Step 2: Add the ⌥⌘V keyboard shortcut**
 
