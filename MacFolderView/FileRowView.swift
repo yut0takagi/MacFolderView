@@ -16,6 +16,7 @@ struct FileRowView: View {
     var customApps: [FolderViewModel.CustomApp] = []
     var onOpenWith: ((FolderViewModel.CustomApp) -> Void)?
     var onCompress: (() -> Void)?
+    var onExtract: (() -> Void)?
     var onStage: (() -> Void)?
     var onQuickLook: (() -> Void)?
     var onCopyFile: (() -> Void)?
@@ -233,6 +234,11 @@ struct FileRowView: View {
             if let onCompress {
                 Button { onCompress() } label: {
                     Label("圧縮", systemImage: "archivebox")
+                }
+            }
+            if let onExtract {
+                Button { onExtract() } label: {
+                    Label("展開", systemImage: "archivebox.fill")
                 }
             }
             if let onNewFolder {

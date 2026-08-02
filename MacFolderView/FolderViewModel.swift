@@ -1021,6 +1021,21 @@ final class FolderViewModel: ObservableObject {
         }
     }
 
+    func extractItem(_ url: URL) {
+        let destination = url.deletingLastPathComponent()
+        fileOps.extractZip(url, into: destination) { [weak self] result in
+            Task { @MainActor in
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.loadItems()
+                case .failure(let error):
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
     func compressSelected() {
         var urls: [URL] = []
         if !selectedItems.isEmpty {

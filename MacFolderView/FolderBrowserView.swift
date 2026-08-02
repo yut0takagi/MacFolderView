@@ -450,6 +450,9 @@ struct FolderBrowserView: View {
                                         viewModel.selectedItem = item
                                         viewModel.compressSelected()
                                     },
+                                    onExtract: (!item.isDirectory && item.url.pathExtension.lowercased() == "zip") ? {
+                                        viewModel.extractItem(item.url)
+                                    } : nil,
                                     onStage: {
                                         viewModel.stageFile(item.url)
                                     },
