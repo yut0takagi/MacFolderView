@@ -678,14 +678,14 @@ final class FolderViewModel: ObservableObject {
     }
 
     func pasteFilesAsMove() {
-        guard !clipboardURLs.isEmpty else { return }
-        let moved = fileOps.moveMany(clipboardURLs, into: currentPath)
-        guard !moved.isEmpty else {
+        let toMove = clipboardURLs.filter { $0.deletingLastPathComponent() != currentPath }
+        guard !toMove.isEmpty else { return }
+        let moved = fileOps.moveMany(toMove, into: currentPath)
+        if moved.count < toMove.count {
             errorMessage = "移動できません"
-            return
         }
-        clipboardURLs = []
-        loadItems()
+        clipboardURLs = clipboardURLs.filter { !moved.contains($0) }
+        if !moved.isEmpty { loadItems() }
     }
 
     // MARK: - Clipboard History
