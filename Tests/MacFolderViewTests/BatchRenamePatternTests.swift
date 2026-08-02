@@ -68,4 +68,50 @@ final class BatchRenamePatternTests: XCTestCase {
         XCTAssertEqual(result.map(\.from), urls)
         XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
     }
+
+    func test_sanitizesPathSeparatorsInPrefixAndSuffix() {
+        let urls = [URL(fileURLWithPath: "/tmp/nested/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.prefix = "../../../../etc/evil"
+        pattern.startNumber = 1
+        pattern.digitCount = 3
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertFalse(result[0].to.path.contains(".."))
+        XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
+    }
+
+    func test_clampsDigitCountUpperBound() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = 1
+        pattern.digitCount = 300
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "0000000001.jpg")
+    }
+
+    func test_clampsNegativeStartNumberToZero() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = -5
+        pattern.digitCount = 2
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "00.jpg")
+    }
+
+    func test_handlesStartNumberBeyondInt32RangeWithoutTruncation() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = 3_000_000_000
+        pattern.digitCount = 10
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "3000000000.jpg")
+    }
 }

@@ -96,7 +96,7 @@ struct BatchRenamePopoverView: View {
                     }
                     .keyboardShortcut(.return, modifiers: [.command])
                     .buttonStyle(.borderedProminent)
-                    .disabled(digitCount < 1 || targets.count < 2)
+                    .disabled(digitCount < 1 || digitCount > 10 || targets.count < 2)
                 }
             }
             .padding(16)
