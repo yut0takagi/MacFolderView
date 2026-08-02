@@ -161,6 +161,52 @@ final class BatchRenamePatternTests: XCTestCase {
         XCTAssertEqual(result.map(\.from), urls)
         XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
     }
+
+    func test_sanitizesPathSeparatorsInPrefixAndSuffix() {
+        let urls = [URL(fileURLWithPath: "/tmp/nested/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.prefix = "../../../../etc/evil"
+        pattern.startNumber = 1
+        pattern.digitCount = 3
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertFalse(result[0].to.path.contains(".."))
+        XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
+    }
+
+    func test_clampsDigitCountUpperBound() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = 1
+        pattern.digitCount = 300
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "0000000001.jpg")
+    }
+
+    func test_clampsNegativeStartNumberToZero() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = -5
+        pattern.digitCount = 2
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "00.jpg")
+    }
+
+    func test_handlesStartNumberBeyondInt32RangeWithoutTruncation() {
+        let urls = [URL(fileURLWithPath: "/tmp/a.jpg")]
+        var pattern = BatchRenamePattern()
+        pattern.startNumber = 3_000_000_000
+        pattern.digitCount = 10
+
+        let result = pattern.apply(to: urls)
+
+        XCTAssertEqual(result[0].to.lastPathComponent, "3000000000.jpg")
+    }
 }
 ```
 
@@ -184,15 +230,18 @@ struct BatchRenamePattern {
 
     func apply(to urls: [URL], existingNames: Set<String> = []) -> [(from: URL, to: URL)] {
         var usedNames = existingNames
-        var number = startNumber
+        var number = max(startNumber, 0)
+        let safeDigitCount = min(max(digitCount, 1), 10)
+        let safePrefix = Self.sanitize(prefix)
+        let safeSuffix = Self.sanitize(suffix)
         var result: [(from: URL, to: URL)] = []
 
         for url in urls {
             let ext = url.pathExtension
             var newName: String
             repeat {
-                let numberString = String(format: "%0\(max(digitCount, 1))d", number)
-                let base = prefix + numberString + suffix
+                let numberString = String(format: "%0\(safeDigitCount)ld", number)
+                let base = safePrefix + numberString + safeSuffix
                 newName = ext.isEmpty ? base : "\(base).\(ext)"
                 number += 1
             } while usedNames.contains(newName)
@@ -204,8 +253,17 @@ struct BatchRenamePattern {
 
         return result
     }
+
+    /// Strips path separators so `prefix`/`suffix` can never turn `newName` into more than
+    /// one path component — prevents e.g. `prefix = "../../../etc/evil"` from escaping the
+    /// target directory when passed to `URL.appending(path:)`.
+    private static func sanitize(_ component: String) -> String {
+        component.replacingOccurrences(of: "/", with: "")
+    }
 }
 ```
+
+**Amendment note (post-Task-5 review):** the original Task 2 implementation used `%0\(max(digitCount, 1))d` (no upper clamp, `%d` format) and passed `prefix`/`suffix` straight through unsanitized. A code quality review of Task 5 (which is what first wires free-text/arbitrary-`Int` user input into this function) found this exploitable: `%d` truncates a 64-bit `Int` to 32 bits (e.g. `Int.max` formats as `"-01"`), and unsanitized `prefix`/`suffix` allow path traversal (e.g. `prefix = "../../../etc/evil"` moves files outside the target directory). The code above is the corrected version — `%ld` for correct 64-bit formatting, `min(max(digitCount, 1), 10)` to keep the padded segment well under filesystem name limits, `max(startNumber, 0)` to avoid a stray `-` in filenames, and `sanitize(_:)` to strip `/` from `prefix`/`suffix`. If you are implementing Task 2 fresh (not fixing it after the fact), use this corrected version directly and skip the fix step called out in Task 5.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -1071,7 +1129,7 @@ struct BatchRenamePopoverView: View {
                     }
                     .keyboardShortcut(.return, modifiers: [.command])
                     .buttonStyle(.borderedProminent)
-                    .disabled(digitCount < 1 || targets.count < 2)
+                    .disabled(digitCount < 1 || digitCount > 10 || targets.count < 2)
                 }
             }
             .padding(16)
