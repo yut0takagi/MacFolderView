@@ -510,6 +510,14 @@ final class FolderViewModel: ObservableObject {
         }
     }
 
+    func createAlias(for url: URL) {
+        guard fileOps.createAlias(for: url, in: currentPath) != nil else {
+            errorMessage = "エイリアスを作成できません"
+            return
+        }
+        loadItems()
+    }
+
     func getInfo(_ url: URL) {
         NSWorkspace.shared.activateFileViewerSelecting([url])
         let script = """

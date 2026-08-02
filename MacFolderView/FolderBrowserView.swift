@@ -475,6 +475,9 @@ struct FolderBrowserView: View {
                                     onGetInfo: {
                                         viewModel.getInfo(item.url)
                                     },
+                                    onCreateAlias: {
+                                        viewModel.createAlias(for: item.url)
+                                    },
                                     onOpenTerminal: item.isDirectory ? {
                                         viewModel.openTerminalAt(item.url)
                                     } : nil,

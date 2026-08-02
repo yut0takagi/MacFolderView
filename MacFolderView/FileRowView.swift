@@ -23,6 +23,7 @@ struct FileRowView: View {
     var onPaste: (() -> Void)?
     var onPasteAsMove: (() -> Void)?
     var onGetInfo: (() -> Void)?
+    var onCreateAlias: (() -> Void)?
     var onOpenTerminal: (() -> Void)?
     var onNewFolder: (() -> Void)?
     var onBatchRename: (() -> Void)?
@@ -198,6 +199,11 @@ struct FileRowView: View {
             if let onGetInfo {
                 Button { onGetInfo() } label: {
                     Label("情報を見る", systemImage: "info.circle")
+                }
+            }
+            if let onCreateAlias {
+                Button { onCreateAlias() } label: {
+                    Label("エイリアスを作成", systemImage: "link")
                 }
             }
             if let onTogglePin, item.isDirectory {
