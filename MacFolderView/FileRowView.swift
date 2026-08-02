@@ -23,6 +23,7 @@ struct FileRowView: View {
     var onGetInfo: (() -> Void)?
     var onOpenTerminal: (() -> Void)?
     var onNewFolder: (() -> Void)?
+    var onBatchRename: (() -> Void)?
     let onSelect: () -> Void
     let onCmdSelect: () -> Void
     let onShiftSelect: () -> Void
@@ -220,6 +221,11 @@ struct FileRowView: View {
             }
             Button { onStartRename() } label: {
                 Label("名前を変更", systemImage: "pencil")
+            }
+            if let onBatchRename {
+                Button { onBatchRename() } label: {
+                    Label("一括リネーム...", systemImage: "textformat.abc.dottedunderline")
+                }
             }
             Button { onDuplicate() } label: {
                 Label("複製", systemImage: "plus.square.on.square")

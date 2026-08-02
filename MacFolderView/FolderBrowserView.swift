@@ -200,6 +200,9 @@ struct FolderBrowserView: View {
             if viewModel.showQuickOpen {
                 quickOpenOverlay
             }
+            if viewModel.showBatchRename {
+                BatchRenamePopoverView(viewModel: viewModel)
+            }
         }
     }
 
@@ -470,6 +473,9 @@ struct FolderBrowserView: View {
                                     onNewFolder: {
                                         viewModel.createNewFolder()
                                     },
+                                    onBatchRename: (viewModel.selectedItems.count > 1 && viewModel.selectedItems.contains(item.url)) ? {
+                                        viewModel.showBatchRename = true
+                                    } : nil,
                                     onSelect: {
                                         viewModel.selectedItems.removeAll()
                                         viewModel.selectedItem = item

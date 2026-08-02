@@ -113,6 +113,7 @@ final class FolderViewModel: ObservableObject {
     @Published var showQuickOpen = false
     @Published var quickOpenText = ""
     @Published var showPreviewPanel = false
+    @Published var showBatchRename = false
     @Published var customApps: [CustomApp] = []
 
     struct CustomApp: Identifiable, Equatable {
@@ -564,6 +565,27 @@ final class FolderViewModel: ObservableObject {
                 try? process.run()
             }
         }
+    }
+
+    // MARK: - Batch Rename
+
+    func batchRenameTargets() -> [FileItem] {
+        filteredItems.filter { selectedItems.contains($0.url) }
+    }
+
+    func performBatchRename(_ pattern: BatchRenamePattern) {
+        let targets = batchRenameTargets().map(\.url)
+        guard targets.count > 1 else { return }
+        let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
+        let existingNames = existingOnDisk.subtracting(targets.map(\.lastPathComponent))
+        let pairs = pattern.apply(to: targets, existingNames: existingNames)
+        let succeeded = fileOps.batchRename(pairs)
+        if succeeded.count < pairs.count {
+            errorMessage = "一括リネームに失敗しました"
+        }
+        selectedItems = Set(succeeded.map(\.to))
+        showBatchRename = false
+        loadItems()
     }
 
     // MARK: - Multi-selection
