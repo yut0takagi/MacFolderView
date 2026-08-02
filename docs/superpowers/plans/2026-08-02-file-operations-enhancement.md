@@ -268,7 +268,7 @@ final class FileOperationManager {
 
     private func registerMoveUndo(current: URL, previous: URL, actionName: String) {
         undoManager.registerUndo(withTarget: self) { manager in
-            try? FileManager.default.moveItem(at: current, to: previous)
+            guard (try? FileManager.default.moveItem(at: current, to: previous)) != nil else { return }
             manager.registerMoveUndo(current: previous, previous: current, actionName: actionName)
         }
         undoManager.setActionName(actionName)
@@ -371,7 +371,7 @@ final class FileOperationManager {
 
     private func registerCreateUndo(at url: URL, recreate: @escaping () throws -> Void, actionName: String) {
         undoManager.registerUndo(withTarget: self) { manager in
-            try? FileManager.default.removeItem(at: url)
+            guard (try? FileManager.default.removeItem(at: url)) != nil else { return }
             manager.registerRecreateUndo(at: url, recreate: recreate, actionName: actionName)
         }
         undoManager.setActionName(actionName)
@@ -379,7 +379,7 @@ final class FileOperationManager {
 
     private func registerRecreateUndo(at url: URL, recreate: @escaping () throws -> Void, actionName: String) {
         undoManager.registerUndo(withTarget: self) { manager in
-            try? recreate()
+            guard (try? recreate()) != nil else { return }
             manager.registerCreateUndo(at: url, recreate: recreate, actionName: actionName)
         }
         undoManager.setActionName(actionName)
@@ -435,37 +435,44 @@ final class FileOperationManager {
 
     // MARK: - Grouped operations (batch rename / move-many), one Undo per user action
 
+    /// Returns the pairs that were actually renamed (a prefix of `pairs` — the loop stops at the
+    /// first failure). Callers should compare `result.count` to `pairs.count` to detect a partial
+    /// failure, and use `result` (not `pairs`) to reconcile UI state against what really happened on disk.
     @discardableResult
-    func batchRename(_ pairs: [(from: URL, to: URL)]) -> Bool {
-        guard !pairs.isEmpty else { return false }
+    func batchRename(_ pairs: [(from: URL, to: URL)]) -> [(from: URL, to: URL)] {
+        guard !pairs.isEmpty else { return [] }
         undoManager.beginUndoGrouping()
-        var ok = true
+        var succeeded: [(from: URL, to: URL)] = []
         for pair in pairs {
-            if rename(pair.from, to: pair.to.lastPathComponent) == nil {
-                ok = false
+            if rename(pair.from, to: pair.to.lastPathComponent) != nil {
+                succeeded.append(pair)
+            } else {
                 break
             }
         }
         undoManager.setActionName("一括リネーム")
         undoManager.endUndoGrouping()
-        return ok
+        return succeeded
     }
 
+    /// Returns the URLs that were actually moved (a prefix of the filtered input — the loop stops
+    /// at the first failure). Empty return means nothing moved (including the "nothing to do" case).
     @discardableResult
-    func moveMany(_ urls: [URL], into directory: URL) -> Bool {
+    func moveMany(_ urls: [URL], into directory: URL) -> [URL] {
         let toMove = urls.filter { $0.deletingLastPathComponent() != directory }
-        guard !toMove.isEmpty else { return false }
+        guard !toMove.isEmpty else { return [] }
         undoManager.beginUndoGrouping()
-        var ok = true
+        var succeeded: [URL] = []
         for url in toMove {
-            if move(url, to: directory) == nil {
-                ok = false
+            if move(url, to: directory) != nil {
+                succeeded.append(url)
+            } else {
                 break
             }
         }
         undoManager.setActionName("移動")
         undoManager.endUndoGrouping()
-        return ok
+        return succeeded
     }
 
     // MARK: - Extract (not undoable — matches approved spec scope, same as existing compress)
@@ -893,12 +900,11 @@ Then find the `// MARK: - Multi-selection` section and add the following methods
         let existingOnDisk = Set((try? FileManager.default.contentsOfDirectory(atPath: currentPath.path)) ?? [])
         let existingNames = existingOnDisk.subtracting(targets.map(\.lastPathComponent))
         let pairs = pattern.apply(to: targets, existingNames: existingNames)
-        guard fileOps.batchRename(pairs) else {
+        let succeeded = fileOps.batchRename(pairs)
+        if succeeded.count < pairs.count {
             errorMessage = "一括リネームに失敗しました"
-            loadItems()
-            return
         }
-        selectedItems = Set(pairs.map(\.to))
+        selectedItems = Set(succeeded.map(\.to))
         showBatchRename = false
         loadItems()
     }
@@ -1277,7 +1283,8 @@ Replace with:
 
     func pasteFilesAsMove() {
         guard !clipboardURLs.isEmpty else { return }
-        guard fileOps.moveMany(clipboardURLs, into: currentPath) else {
+        let moved = fileOps.moveMany(clipboardURLs, into: currentPath)
+        guard !moved.isEmpty else {
             errorMessage = "移動できません"
             return
         }
