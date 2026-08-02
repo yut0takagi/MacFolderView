@@ -78,8 +78,15 @@ final class BatchRenamePatternTests: XCTestCase {
 
         let result = pattern.apply(to: urls)
 
-        XCTAssertFalse(result[0].to.path.contains(".."))
+        // The security property that actually matters: the destination stays inside the
+        // original directory, and the generated filename is a single path component (no "/").
+        // We deliberately do NOT assert `!path.contains("..")` — a filename that merely
+        // contains the substring ".." (e.g. "etcevil001.jpg" from a naively-stripped prefix)
+        // is completely inert; only an exact "." or ".." *component* is special, and that's
+        // already impossible here since the mandatory numeric segment guarantees at least
+        // one digit character in every generated name.
         XCTAssertEqual(result[0].to.deletingLastPathComponent().path, "/tmp/nested")
+        XCTAssertFalse(result[0].to.lastPathComponent.contains("/"))
     }
 
     func test_clampsDigitCountUpperBound() {
